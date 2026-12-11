@@ -14,11 +14,13 @@ python3 -m http.server 8000
 
 puis ouvrir http://localhost:8000 (un serveur est nécessaire à cause des modules JavaScript).
 
-## Déployer sur Cloudflare Pages
+## Déployer sur Cloudflare (Workers, assets statiques)
 
-1. Cloudflare → Workers & Pages → Create → Pages → **Connect to Git**, choisir ce dépôt.
-2. Framework preset : **None**. Build command : *(vide)*. Build output directory : `/`.
-3. Save and Deploy. Chaque `git push` sur `main` met le site à jour en une minute.
+Le dépôt contient `wrangler.jsonc` (site statique servi par un Worker, sans script) et `.assetsignore` (fichiers non publiés).
+
+1. Cloudflare → Workers & Pages → Create → **Import a repository** (Connect to Git), choisir ce dépôt.
+2. Laisser la build command vide et la deploy command par défaut `npx wrangler deploy`.
+3. Deploy. Le site est servi sur `atelier-meteo-3d.<ton-sous-domaine>.workers.dev`, et chaque `git push` sur `main` le met à jour.
 
 ## Structure
 
