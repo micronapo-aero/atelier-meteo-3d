@@ -1,13 +1,13 @@
 // Atelier météo 3D : globe CesiumJS, couches météo, fiches explicatives, leçons.
 import * as A from './atmo.js';
-import { Clouds, TYPES } from './clouds.js';
+import { Clouds, TYPES, MOBILE } from './clouds.js';
 import { EXPLAIN } from './explain.js';
 const C = window.Cesium, { D2R, KT, clamp, wrap } = A;
 const $ = id => document.getElementById(id);
 
 /* ---------- état ---------- */
-const S = { t: 24, model: 'arpege', chart: 'w340', field: 'wind', base: 'temsi', EX: 30,
-  L: { iso: true, wind: true, clouds: true, fronts: true, surf: true, jets: true, z500: false, prel: false, cells: false, spread: false } };
+const S = { t: 30, model: 'arpege', chart: 'all', field: 'none', base: 'temsi', EX: 30,
+  L: { iso: true, wind: true, clouds: true, fronts: true, surf: false, jets: false, z500: false, prel: false, cells: false, spread: false } };
 const LAYERS = [['iso', 'Isobares, D et A'], ['wind', 'Vent (particules)'], ['clouds', 'Nuages'], ['fronts', 'Fronts'], ['surf', 'Surfaces frontales'], ['jets', 'Courants-jets'],
   ['z500', 'Creux et dorsales (500 hPa)'], ['prel', 'Pression en relief'], ['cells', 'Circulation générale'], ['spread', 'Dispersion des modèles']];
 const CHARTS = { all: { n: 'Vue complète', z0: 0, z1: 14, w: 0 }, temsiF: { n: 'TEMSI France', z0: 0, z1: 4.6, w: 0 }, temsiE: { n: 'TEMSI EUROC', z0: 3, z1: 13.7, w: 9.2 },
@@ -21,10 +21,11 @@ const posM = (lat, lon, m) => C.Cartesian3.fromDegrees(lon, lat, m);
 
 /* ---------- globe ---------- */
 const viewer = new C.Viewer('scene', { baseLayer: false, baseLayerPicker: false, geocoder: false, homeButton: false, sceneModePicker: false, navigationHelpButton: false,
-  animation: false, timeline: false, fullscreenButton: false, infoBox: false, selectionIndicator: false, creditContainer: $('credits'), msaaSamples: 4 });
+  animation: false, timeline: false, fullscreenButton: false, infoBox: false, selectionIndicator: false, creditContainer: $('credits'), msaaSamples: MOBILE ? 1 : 4, targetFrameRate: MOBILE ? 30 : 60 });
 const scene = viewer.scene, cam = viewer.camera;
 scene.globe.baseColor = C.Color.fromCssColorString('#dfe3e8');
-scene.globe.showGroundAtmosphere = false; scene.fog.enabled = false;
+scene.globe.showGroundAtmosphere = false; scene.fog.enabled = false; scene.skyAtmosphere.show = !MOBILE;
+if (MOBILE) { scene.globe.maximumScreenSpaceError = 3; scene.globe.tileCacheSize = 60; }
 scene.screenSpaceCameraController.minimumZoomDistance = 3000;
 scene.screenSpaceCameraController.maximumZoomDistance = 4.5e7;
 const THEMES = { light: { ink: '#14181f', halo: '#ffffff', iso: '#1b1f27', globe: '#e6ebf0' }, dark: { ink: '#eef2ff', halo: '#0b1433', iso: '#dfe6ff', globe: '#0e1a44' } };
@@ -55,7 +56,7 @@ const P = scene.primitives;
 const iso = P.add(new C.PolylineCollection()), labels = P.add(new C.LabelCollection()), fx = P.add(new C.PolylineCollection());
 let prims = [];
 const keep = p => (prims.push(P.add(p)), p);
-function clearPrims() { for (const p of prims) P.remove(p); prims = []; fx.removeAll(); }
+function clearPrims() { for (const p of prims) P.remove(p); prims = []; fx.removeAll(); syms.removeAll(); }
 const colMat = (css, a = 1) => C.Material.fromType('Color', { color: C.Color.fromCssColorString(css).withAlpha(a) });
 const clouds = new Clouds(scene);
 function mesh(positions, indices, color, id, translucent = true) {
@@ -66,7 +67,7 @@ function mesh(positions, indices, color, id, translucent = true) {
 }
 function label(text, p, o = {}) { const th = theme(); return labels.add({ text, position: p, font: `${o.weight || 700} ${o.size || 15}px "Red Hat Display", sans-serif`, fillColor: C.Color.fromCssColorString(o.color || th.ink),
   outlineColor: C.Color.fromCssColorString(th.halo), outlineWidth: 4, style: C.LabelStyle.FILL_AND_OUTLINE, verticalOrigin: C.VerticalOrigin.CENTER, horizontalOrigin: o.h || C.HorizontalOrigin.CENTER,
-  disableDepthTestDistance: 0, scaleByDistance: o.sbd, id: o.id }); }
+  disableDepthTestDistance: 0, distanceDisplayCondition: o.ddc, id: o.id }); }
 
 /* ---------- isobares, D et A ---------- */
 function contours(F, NX, NY, lat0, lon0, step, levels) {
@@ -108,7 +109,7 @@ function buildIso() {
   for (const { lv, line } of contours(F, NX, NY, -90, -180, 1, lvls)) {
     if (line.length < 3) continue; const bold = lv % 20 === 0;
     iso.add({ positions: line.map(([la, lo]) => posM(la, lo, 1500)), width: bold ? 2.2 : 1.3, material: colMat(th.iso, bold ? .95 : .6), id: { ex: 'isobar', lv } });
-    if (line.length > 25) for (let k = 12; k < line.length; k += 70) { const [la, lo] = line[k]; if (Math.abs(la) < 78) label(String(lv), posM(la, lo, 2000), { size: 13, id: { ex: 'isobar', lv } }); }
+    if (line.length > 12) for (let k = 6; k < line.length; k += 18) { const [la, lo] = line[k]; if (Math.abs(la) < 78) label(String(lv), posM(la, lo, 2000), { size: 13, id: { ex: 'isobar', lv }, ddc: k % 72 === 6 ? undefined : new C.DistanceDisplayCondition(0, 3e6) }); }
   }
   for (let j = 4; j < NY - 4; j += 2) for (let i = 0; i < NX - 1; i += 2) {
     const p = F[j * NX + i]; let mn = true, mx = true;
@@ -120,18 +121,22 @@ function buildIso() {
 
 /* ---------- fronts et surfaces frontales ---------- */
 const FCOL = { cold: '#1d4fd8', warm: '#e3261b', occl: '#8e3bd6' };
+const syms = P.add(new C.BillboardCollection());
+const SYM = {}; for (const t in FCOL) for (const k of ['tri', 'semi']) { const c = document.createElement('canvas'); c.width = c.height = 44; const x = c.getContext('2d'); x.fillStyle = FCOL[t];
+  x.beginPath(); if (k === 'tri') { x.moveTo(4, 44); x.lineTo(22, 6); x.lineTo(40, 44); } else x.arc(22, 44, 19, Math.PI, 0); x.closePath(); x.fill(); SYM[t + k] = c.toDataURL(); }
 function buildFronts() {
   for (const st of A.W.ST) for (const f of st.fronts) {
     if (S.L.fronts) {
       fx.add({ positions: f.pts.map(p => posM(p[0], p[1], 2500)), width: 4.5, material: colMat(FCOL[f.type]), id: { ex: f.type } });
-      const P3 = [], I3 = []; const push = q => { const c = posM(q[0], q[1], 2500); P3.push(c.x, c.y, c.z); return P3.length / 3 - 1; };
-      for (let i = 1; i < f.pts.length - 1; i += 3) {
-        const a0 = f.pts[i - 1], a1 = f.pts[i + 1], m = f.pts[i], b = A.brgTo(a0, a1), nb = b - 90 * f.side;
-        const tri = f.type === 'occl' ? i % 2 : f.type === 'cold';
-        if (tri) I3.push(push(A.dest(m[0], m[1], b, -42)), push(A.dest(m[0], m[1], nb, 62)), push(A.dest(m[0], m[1], b, 42)));
-        else { const c0 = push(m); let prev = push(A.dest(m[0], m[1], b + 180, 40)); for (let k = 1; k <= 10; k++) { const cur = push(A.dest(m[0], m[1], b + 180 + k * 18 * f.side, 40)); I3.push(c0, prev, cur); prev = cur; } }
+      for (let i = 1; i < f.pts.length - 1; i++) { // symboles à taille fixe à l'écran, orientés vers le sens du déplacement
+        const a0 = f.pts[i - 1], a1 = f.pts[i + 1], m = f.pts[i], nb = A.brgTo(a0, a1) - 90 * f.side, far = i % 3 === 1;
+        if (!far && i % 3 !== 2) continue;
+        const p0 = posM(m[0], m[1], 2500), q = A.dest(m[0], m[1], nb, 20), p1 = posM(q[0], q[1], 2500), ax = C.Cartesian3.normalize(C.Cartesian3.subtract(p1, p0, new C.Cartesian3()), new C.Cartesian3());
+        const kind = f.type === 'occl' ? (i % 2 ? 'tri' : 'semi') : f.type === 'cold' ? 'tri' : 'semi';
+        syms.add({ position: p0, image: SYM[f.type + kind], alignedAxis: ax, width: 22, height: 22, verticalOrigin: C.VerticalOrigin.BOTTOM, id: { ex: f.type },
+          distanceDisplayCondition: far ? undefined : new C.DistanceDisplayCondition(0, 2.5e6) });
       }
-      if (I3.length) keep(mesh(P3, I3, C.Color.fromCssColorString(FCOL[f.type]), { ex: f.type }, false));
+
     }
     if (S.L.surf && f.type !== 'occl') { // front chaud : air froid devant, pente 1/150 ; front froid : air froid derrière, pente 1/50
       const warm = f.type === 'warm', slope = warm ? 150 : 50, D = warm ? 1000 : 360, nd = 8, P3 = [], I3 = [];
@@ -217,7 +222,7 @@ function buildCells() {
 
 /* ---------- champ coloré ---------- */
 const RHS = [[0, [201, 154, 91]], [.45, [214, 220, 230]], [.75, [79, 193, 198]], [1, [59, 79, 216]]];
-const FIELDS = { wind: { min: 0, max: 160, u: 'kt', f: (la, lo, z) => Math.hypot(...A.wind(la, lo, z)) * KT }, temp: { min: -60, max: 30, u: '°C', f: (la, lo, z) => A.Tz(la, lo, z) },
+const FIELDS = { wind: { min: 0, max: 160, u: 'kt', f: (la, lo, z) => Math.hypot(...windAt(la, lo, z)) * KT }, temp: { min: -60, max: 30, u: '°C', f: (la, lo, z) => A.Tz(la, lo, z) },
   rh: { min: 0, max: 100, u: '%', f: (la, lo, z) => A.RH(la, lo, z), s: RHS }, pmer: { min: 960, max: 1040, u: 'hPa', f: (la, lo) => A.P(la, lo) } };
 let fieldLayer = null; const fC = document.createElement('canvas'); fC.width = 240; fC.height = 120;
 function buildField() {
@@ -233,9 +238,23 @@ function buildField() {
   L.innerHTML = `<div class="lbar" style="background:linear-gradient(90deg,${grad})"></div><div class="lticks">${ticks.map(t => `<span>${t}</span>`).join('')}</div><div class="lticks"><span>${S.field === 'pmer' ? 'niveau de la mer' : z ? 'à ' + fl(z) : 'au sol'}</span><span>${F.u}</span></div>`;
 }
 
+/* ---------- vent précalculé sur une grille de 2° (interpolé : rapide et lisse à tout zoom) ---------- */
+const WG = new Map();
+function windGrid(z) {
+  const k = S.t + '|' + S.model + '|' + z; if (WG.has(k)) return WG.get(k); if (WG.size > 6) WG.clear();
+  const NX = 181, NY = 91, U = new Float32Array(NX * NY), V = new Float32Array(NX * NY);
+  for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) { const [u, v] = A.wind(-90 + j * 2, -180 + i * 2, z); U[j * NX + i] = u; V[j * NX + i] = v; }
+  const g = { NX, NY, U, V }; WG.set(k, g); return g;
+}
+function windAt(lat, lon, z) {
+  const g = windGrid(z), x = (lon + 180) / 2, y = clamp((lat + 90) / 2, 0, g.NY - 1.001), i = Math.floor(x) % 180, j = Math.floor(y), fx = x - Math.floor(x), fy = y - j;
+  const a = j * g.NX + i, b = a + 1, c = a + g.NX, d = c + 1, w = (A_, B_, C_, D_) => (A_ * (1 - fx) + B_ * fx) * (1 - fy) + (C_ * (1 - fx) + D_ * fx) * fy;
+  return [w(g.U[a], g.U[b], g.U[c], g.U[d]), w(g.V[a], g.V[b], g.V[c], g.V[d])];
+}
+
 /* ---------- particules de vent (calque 2D projeté depuis la 3D) ---------- */
 const wc = $('windCanvas'), wx = wc.getContext('2d');
-const NP = innerWidth < 760 ? 1100 : 2200, TR = 7, part = [];
+const NP = MOBILE ? 500 : 1800, TR = MOBILE ? 5 : 7, part = [];
 const occl = () => new C.EllipsoidalOccluder(C.Ellipsoid.WGS84, cam.positionWC);
 let view = { w: -Math.PI, s: -1.2, e: Math.PI, n: 1.2, span: 1 };
 function updView() { const r = cam.computeViewRectangle(); if (!r) return; let e = r.east; if (e < r.west) e += 2 * Math.PI; view = { w: r.west, s: Math.max(r.south, -1.4), e, n: Math.min(r.north, 1.4), span: Math.min(e - r.west, 2) }; }
@@ -249,7 +268,7 @@ function stepWind(dt) {
   wx.lineWidth = 1.4; wx.lineCap = 'round';
   for (const p of part) {
     p.age++; if (p.age > 70 || Math.abs(p.lat) > 85) { spawn(p); continue; } if (p.age <= 0) continue;
-    const [u, v] = A.wind(p.lat, p.lon, z); p.sp = Math.hypot(u, v);
+    const [u, v] = windAt(p.lat, p.lon, z); p.sp = Math.hypot(u, v);
     p.lat += v * k; p.lon = wrap(p.lon + u * k / Math.max(.15, Math.cos(p.lat * D2R)));
     p.h.unshift(pos(p.lat, p.lon, z + .08)); if (p.h.length > TR) p.h.pop();
     const c = white ? (light ? [20, 24, 31] : [245, 248, 255]) : ramp(p.sp * KT / 160), fade = Math.min(1, p.age / 8) * Math.min(1, (70 - p.age) / 10);
@@ -364,8 +383,8 @@ function rebuild() {
 
 /* ---------- démarrage ---------- */
 setBase(); syncUI(); rebuild();
-cam.setView({ destination: C.Cartesian3.fromDegrees(-15, 22, 1.25e7) }); updView();
-let last = performance.now(), t0 = last;
-scene.preRender.addEventListener(() => { const now = performance.now(), dt = (now - last) / 1000; last = now; clouds.update((now - t0) / 1000, dt); stepWind(dt); });
+cam.lookAt(C.Cartesian3.fromDegrees(-14, 47), new C.HeadingPitchRange(0, -48 * D2R, MOBILE ? 7.5e6 : 5.5e6)); cam.lookAtTransform(C.Matrix4.IDENTITY); updView();
+let last = performance.now(), t0 = last, fr = 0;
+scene.preRender.addEventListener(() => { const now = performance.now(), dt = (now - last) / 1000; last = now; clouds.update((now - t0) / 1000, dt, view); if (!MOBILE || (fr++ & 1)) stepWind(MOBILE ? dt * 2 : dt); });
 $('loading').remove();
-window.__app = { S, rebuild, lesson, scene, cam };
+window.__app = { S, rebuild, lesson, scene, cam, clouds };

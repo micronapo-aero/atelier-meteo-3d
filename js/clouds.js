@@ -12,22 +12,38 @@ export const TYPES = {
   SC: { n: 'Stratocumulus', anim: 'rouleaux qui ondulent en vague', alt: 'FL020 → FL050' },
 };
 
-function tex(kind) {
-  const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); const r = rng(kind.length * 31);
-  if (kind === 'streak') { // filament de cirrus, long selon la verticale de l'image
-    for (let i = 0; i < 9; i++) { const px = 64 + (r() - .5) * 40; const g = x.createLinearGradient(0, 0, 0, 128); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(.25 + r() * .2, 'rgba(255,255,255,.55)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.strokeStyle = g; x.lineWidth = 2 + r() * 4; x.beginPath(); x.moveTo(px, 4); x.bezierCurveTo(px + (r() - .5) * 30, 40, px + (r() - .5) * 30, 90, px + (r() - .5) * 20, 124); x.stroke(); }
-  } else { // nappe lisse (stratus, altostratus)
-    for (let i = 0; i < 12; i++) { const px = 64 + (r() - .5) * 50, py = 64 + (r() - .5) * 50, rad = 26 + r() * 30; const g = x.createRadialGradient(px, py, 0, px, py, rad); g.addColorStop(0, 'rgba(255,255,255,.35)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); }
-    x.globalCompositeOperation = 'destination-in'; const m = x.createRadialGradient(64, 64, 24, 64, 64, 63); m.addColorStop(0, '#000'); m.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = m; x.fillRect(0, 0, 128, 128);
+// Sprites dessinés une fois : légers pour le GPU d'un téléphone (pas de rendu volumique par pixel).
+function sprite(kind, seed) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = kind === 'streak' ? 256 : 192; const x = c.getContext('2d'), r = rng(seed), W = c.width, Hh = c.height;
+  if (kind === 'streak') {
+    for (let i = 0; i < 10; i++) { const px = W / 2 + (r() - .5) * 70; const g = x.createLinearGradient(0, 0, 0, Hh); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(.3 + r() * .2, 'rgba(255,255,255,.6)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.strokeStyle = g; x.lineWidth = 3 + r() * 6; x.beginPath(); x.moveTo(px, 6); x.bezierCurveTo(px + (r() - .5) * 50, 80, px + (r() - .5) * 50, 170, px + (r() - .5) * 30, Hh - 6); x.stroke(); }
+    return c;
   }
+  const flat = kind === 'sheet', anvil = kind === 'anvil', n = flat ? 22 : anvil ? 18 : 26;
+  const blobs = [];
+  for (let i = 0; i < n; i++) {
+    const u = r(), bx = W * (.14 + .72 * u), spread = flat || anvil ? .5 : Math.sin(Math.PI * u);
+    const rad = (flat ? 22 : anvil ? 26 : 26 + 30 * spread) * (.7 + .5 * r());
+    const by = flat ? Hh * (.5 + (r() - .5) * .18) : anvil ? Hh * (.42 + (r() - .5) * .14) : Hh * .72 - spread * Hh * .38 * r() - rad * .2;
+    blobs.push([bx, by, rad]);
+  }
+  blobs.sort((a, b) => b[1] - a[1]);
+  for (const [bx, by, rad] of blobs) { // chaque boule : ombre bleutée en bas, blanc lumineux en haut
+    const g = x.createRadialGradient(bx - rad * .25, by - rad * .35, rad * .1, bx, by, rad);
+    g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(.6, 'rgba(244,247,251,.95)'); g.addColorStop(.85, 'rgba(206,216,229,.75)'); g.addColorStop(1, 'rgba(206,216,229,0)');
+    x.fillStyle = g; x.beginPath(); x.arc(bx, by, rad, 0, 7); x.fill();
+  }
+  if (!flat && !anvil) { x.globalCompositeOperation = 'destination-out'; const g = x.createLinearGradient(0, Hh * .74, 0, Hh); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(.35, 'rgba(0,0,0,1)'); x.fillStyle = g; x.fillRect(0, Hh * .74, W, Hh); } // base plate
   return c;
 }
-const TEX = { streak: tex('streak'), sheet: tex('sheet') };
+// En data URL : Cesium partage alors une seule copie de chaque image dans son atlas de textures.
+const U = c => c.toDataURL('image/png');
+const TEX = { cu: [1, 2, 3].map(k => U(sprite('cu', k * 17))), sheet: [U(sprite('sheet', 5)), U(sprite('sheet', 9))], anvil: U(sprite('anvil', 7)), streak: U(sprite('streak', 3)) };
+export const MOBILE = matchMedia('(pointer: coarse)').matches || innerWidth < 760;
 
 export class Clouds {
   constructor(scene) {
     this.scene = scene;
-    this.puffs = scene.primitives.add(new C.CloudCollection({ noiseDetail: 16 }));
     this.flat = scene.primitives.add(new C.BillboardCollection());
     this.rain = scene.primitives.add(new C.PolylineCollection());
     this.bolts = scene.primitives.add(new C.PolylineCollection());
@@ -35,12 +51,12 @@ export class Clouds {
     this.rainMat = C.Material.fromType('Color', { color: new C.Color(.62, .75, 1, .55) });
     this.boltMat = C.Material.fromType('Color', { color: new C.Color(1, .97, .7, 1) });
   }
-  clear() { this.puffs.removeAll(); this.flat.removeAll(); this.rain.removeAll(); this.bolts.removeAll(); this.items = []; this.drops = []; this.cells = []; }
+  clear() { this.flat.removeAll(); this.rain.removeAll(); this.bolts.removeAll(); this.items = []; this.drops = []; this.cells = []; }
 
   build() {
     this.clear(); if (!this.show) return;
     const r = rng(11 + W.t * 7 + Object.keys(MODELS).indexOf(W.model) * 101), L = [];
-    const add = (lat, lon, z, sz, sh, type, extra = {}) => L.push({ lat, lon, z, sz, sh, type, ph: r() * 6.28, ...extra });
+    const keepP = MOBILE ? .45 : 1, add = (lat, lon, z, sz, sh, type, extra = {}) => { if (keepP < 1 && !extra.cell && r() > keepP) return; L.push({ lat, lon, z, sz, sh, type, ph: r() * 6.28, ...extra }); };
     const col = (lat, lon, b, tp, sz, type, dz, extra = {}) => { for (let z = b; z <= tp; z += dz) add(lat, lon, z, sz * (1 + .15 * r()), .62 + .38 * (z - b) / (tp - b + .1), type, { base: b, top: tp, ...extra }); };
     for (const st of W.ST) {
       const fr = Object.fromEntries(st.fronts.map(f => [f.type, f]));
@@ -75,15 +91,14 @@ export class Clouds {
 
     for (const it of L) {
       const [u, v] = wind(it.lat, it.lon, it.z); it.u = u; it.v = v;
-      const pos = C.Cartesian3.fromDegrees(it.lon, it.lat, it.z * 1000 * this.EX), m = it.sz * 1000 * (.3 + .035 * this.EX);
-      if (it.type === 'CI' || it.type === 'ST' || it.type === 'AS') {
-        const enu = C.Transforms.eastNorthUpToFixedFrame(pos), e = C.Matrix4.getColumn(enu, 0, new C.Cartesian4()), n = C.Matrix4.getColumn(enu, 1, new C.Cartesian4());
-        const sp = Math.hypot(u, v) || 1, axis = new C.Cartesian3(e.x * u / sp + n.x * v / sp, e.y * u / sp + n.y * v / sp, e.z * u / sp + n.z * v / sp);
-        it.bb = this.flat.add({ position: pos, image: it.type === 'CI' ? TEX.streak : TEX.sheet, sizeInMeters: true, width: it.type === 'CI' ? m * .45 : m, height: it.type === 'CI' ? m * 1.6 : m * .7,
-          alignedAxis: it.type === 'CI' ? axis : C.Cartesian3.ZERO, color: new C.Color(it.sh, it.sh, it.sh * 1.02, .6) });
-      } else {
-        it.cl = this.puffs.add({ position: pos, scale: new C.Cartesian2(m, m * .62), maximumSize: new C.Cartesian3(m, m * .62, m * .9), slice: -1, brightness: it.sh * (it.type === 'NS' ? .8 : 1) });
-      }
+      const pos = C.Cartesian3.fromDegrees(it.lon, it.lat, it.z * 1000 * this.EX), m = it.sz * 1000 * (.45 + .03 * this.EX);
+      const enu = C.Transforms.eastNorthUpToFixedFrame(pos), e = C.Matrix4.getColumn(enu, 0, new C.Cartesian4()), n = C.Matrix4.getColumn(enu, 1, new C.Cartesian4());
+      const sp = Math.hypot(u, v) || 1, axis = new C.Cartesian3(e.x * u / sp + n.x * v / sp, e.y * u / sp + n.y * v / sp, e.z * u / sp + n.z * v / sp);
+      const ty = it.type, img = ty === 'CI' ? TEX.streak : ty === 'ST' || ty === 'AS' ? TEX.sheet[it.ph > 3 ? 1 : 0] : it.anvil ? TEX.anvil : TEX.cu[Math.floor(it.ph) % 3];
+      const w = ty === 'CI' ? m * .5 : ty === 'ST' || ty === 'AS' ? m * 1.1 : it.anvil ? m * 1.3 : m, h = ty === 'CI' ? m * 1.6 : ty === 'ST' || ty === 'AS' ? m * .35 : w * .75;
+      it.w = w; it.h = h;
+      const PX = MOBILE ? 1.7e-4 : 2.2e-4; // px à 5 000 km de distance, puis mise à l'échelle avec la distance
+      it.bb = this.flat.add({ position: pos, image: img, width: Math.max(5, w * PX), height: Math.max(4, h * PX), scaleByDistance: new C.NearFarScalar(6e5, 2.4, 2.2e7, .3), disableDepthTestDistance: 0, alignedAxis: ty === 'CI' ? axis : C.Cartesian3.ZERO, color: this.tint(it, it.sh, 1) });
       it.m = m; this.items.push(it);
     }
     for (const d of this.drops) d.pl = this.rain.add({ positions: [C.Cartesian3.fromDegrees(d.lon, d.lat, 0), C.Cartesian3.fromDegrees(d.lon, d.lat, 1)], width: d.heavy ? 2 : 1.5, material: this.rainMat });
@@ -95,19 +110,23 @@ export class Clouds {
   applyBand() { for (const it of this.items) { const inb = it.z >= this.band[0] && it.z <= this.band[1] && (!this.only || this.only === it.type); it.a = inb ? 1 : (this.only ? 0 : .12); } }
 
   // Une animation par genre, pour qu'on les reconnaisse au premier coup d'œil.
-  update(t, dt) {
+  tint(it, br, a) { const k = it.type === 'NS' ? .86 : it.type === 'ST' ? .94 : 1; const b = (.8 + .2 * Math.min(1, br)) * k; return br > 1 ? new C.Color(1, 1, .93, a) : new C.Color(b, b, b * 1.02, a * (it.type === 'CI' ? .7 : it.type === 'AS' || it.type === 'ST' ? .6 : it.type === 'NS' ? .7 : .95)); }
+  update(t, dt, view) {
     if (!this.items.length) return;
+    this.acc = (this.acc || 0) + dt; if (this.acc < (MOBILE ? 1 / 15 : 1 / 30)) return; dt = this.acc; this.acc = 0;
     const EX = this.EX, H = z => z * 1000 * EX, km = 1 / 111;
     for (const cell of this.cells) { cell.next -= dt; if (cell.flash > 0) cell.flash -= dt; if (cell.next <= 0) { cell.flash = .18; cell.next = 3 + Math.random() * 7; this.bolt(cell); } }
     if (this.boltT !== undefined) { this.boltT -= dt; if (this.boltT <= 0) { this.bolts.removeAll(); this.boltT = undefined; } }
+    const inView = (la, lo) => !view || (la * D2R >= view.s - .05 && la * D2R <= view.n + .05 && (((lo * D2R - view.w) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI)) <= view.e - view.w + .05);
     for (const it of this.items) {
+      if (!inView(it.lat, it.lon)) continue;
       let lat = it.lat, lon = it.lon, z = it.z, s = 1, a = it.a, br = it.sh;
       const cosl = Math.max(.2, Math.cos(lat * D2R)), sp = Math.hypot(it.u, it.v) || 1, ue = it.u / sp, vn = it.v / sp;
       switch (it.type) {
         case 'CB': {
           const cell = this.cells[it.cell];
           if (it.anvil) { const k = ((t / 16 + it.ph / 6.28) % 1); const q = dest(it.lat, it.lon, it.anvil.b, k * 60); lat = q[0]; lon = q[1]; s = .8 + k * .6; a *= Math.min(1, (1 - k) * 4); }
-          else { const span = it.top - it.base, k = ((it.z - it.base) / span + t / 12) % 1; z = it.base + k * span; s = .75 + .5 * k; br = .55 + .45 * k; }
+          else { const span = it.top - it.base, k = ((it.z - it.base) / span + t / 12) % 1; z = it.base + k * span; s = .75 + .5 * k; br = .75 + .25 * k; }
           if (cell && cell.flash > 0) { br = 1.6; }
           break; }
         case 'CU': s = 1 + .14 * Math.sin(t * 2.4 + it.ph); z = it.z + .12 * Math.sin(t * 2.4 + it.ph); break;
@@ -118,10 +137,9 @@ export class Clouds {
         case 'SC': z = it.z + .22 * Math.sin(it.lon * 1.3 - t * 1.6); s = 1 + .05 * Math.sin(it.lat * 2 - t * 1.6); break;
       }
       const pos = C.Cartesian3.fromDegrees(lon, lat, H(z));
-      if (it.cl) { it.cl.position = pos; it.cl.scale = new C.Cartesian2(it.m * s, it.m * .62 * s); it.cl.maximumSize = new C.Cartesian3(it.m * s, it.m * .62 * s, it.m * .9 * s); it.cl.brightness = Math.min(1, br); it.cl.color = br > 1 ? new C.Color(1, 1, .82, a) : new C.Color(1, 1, 1, a); }
-      else if (it.bb) { it.bb.position = pos; it.bb.color = new C.Color(br, br, br * 1.02, .6 * a); it.bb.scale = s; }
+      it.bb.position = pos; it.bb.scale = s; it.bb.color = this.tint(it, br, a);
     }
-    for (const d of this.drops) { // pluie : traits qui tombent sous les Ns et les Cb
+    for (const d of this.drops) { if (!inView(d.lat, d.lon)) continue; // pluie : traits qui tombent sous les Ns et les Cb
       const k = (t * (d.heavy ? 1.4 : .9) + d.ph) % 1, top = d.z * (1 - k), bot = Math.max(0, top - .35);
       d.pl.positions = [C.Cartesian3.fromDegrees(d.lon, d.lat, H(top)), C.Cartesian3.fromDegrees(d.lon, d.lat, H(bot))];
     }
