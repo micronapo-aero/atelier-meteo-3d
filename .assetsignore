@@ -7,3 +7,4 @@ scripts
 wrangler.jsonc
 wrangler.toml
 README.md
+.wrangler
