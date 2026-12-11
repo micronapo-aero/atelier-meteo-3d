@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Atelier météo 3D</title>
+<meta name="description" content="Globe météo 3D pédagogique pour comprendre les cartes aéronautiques TEMSI et WINTEM : vent par niveau de vol, isobares, fronts, nuages à leur altitude, courants-jets, circulation générale.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700;800&family=Red+Hat+Text:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/cesium@1.147.0/Build/Cesium/Widgets/widgets.css" rel="stylesheet">
+<link href="css/app.css" rel="stylesheet">
+</head>
+<body>
+<div id="scene"></div>
+<canvas id="windCanvas"></canvas>
+<div id="loading">Chargement du globe…</div>
+<button id="toggleCtl" class="card" aria-expanded="false">Couches et cartes</button>
+
+<aside id="ctl" class="card">
+  <h1>Atelier météo 3D</h1>
+  <div id="status">Données simulées (scénario de cours) · les vraies prévisions arrivent à l'étape 2</div>
+
+  <div class="row"><label for="model">Modèle de prévision</label>
+    <select id="model">
+      <option value="arome">AROME · Météo-France · 1,3 km · France</option>
+      <option value="arpege" selected>ARPEGE · Météo-France · global</option>
+      <option value="ifs">IFS · ECMWF · 9 km</option>
+      <option value="gfs">GFS · NOAA · 13 km</option>
+      <option value="icon">ICON · DWD · 13 km</option>
+    </select></div>
+
+  <div class="row"><label for="chart">Carte de référence (tranche d'altitude)</label>
+    <select id="chart">
+      <option value="all">Vue complète · sol → FL450</option>
+      <option value="temsiF">TEMSI France · sol → FL150</option>
+      <option value="temsiE">TEMSI EUROC · FL100 → FL450</option>
+      <option value="w050">WINTEM FL050 · 850 hPa</option>
+      <option value="w100">WINTEM FL100 · 700 hPa</option>
+      <option value="w180">WINTEM FL180 · 500 hPa</option>
+      <option value="w240">WINTEM FL240 · 400 hPa</option>
+      <option value="w300">WINTEM FL300 · 300 hPa</option>
+      <option value="w340" selected>WINTEM FL340 · 250 hPa</option>
+      <option value="w390">WINTEM FL390 · 200 hPa</option>
+    </select></div>
+
+  <div class="row"><label for="field">Champ coloré (au niveau choisi)</label>
+    <select id="field">
+      <option value="none">Aucun</option>
+      <option value="wind" selected>Force du vent (kt)</option>
+      <option value="temp">Température (°C)</option>
+      <option value="rh">Humidité relative (%)</option>
+      <option value="pmer">Pression mer (hPa)</option>
+    </select>
+    <div class="legend" id="legend"></div></div>
+
+  <div class="row"><span class="lab">Couches</span><div class="chips" id="layers"></div></div>
+
+  <div class="row"><span class="lab">Nuages : touche un genre pour l'isoler</span><div id="cloudKey" class="ckey"></div></div>
+
+  <div class="row"><label for="base">Fond de carte</label>
+    <select id="base">
+      <option value="temsi" selected>Type TEMSI (papier)</option>
+      <option value="night">Nuit</option>
+      <option value="sat">Satellite</option>
+      <option value="oaci">OACI 1/500 000 (IGN, clé requise)</option>
+      <option value="ne">Hors ligne (Natural Earth)</option>
+    </select>
+    <div id="keyRow" class="keyrow" hidden><input id="ignKey" placeholder="Clé IGN Géoplateforme" autocomplete="off"><button id="ignOk" class="chip">OK</button></div></div>
+
+  <div class="row"><span class="lab">Leçons guidées</span><div class="lessons" id="lessons"></div></div>
+  <div class="hint">Glisser : se déplacer · molette ou pincer : zoomer · Ctrl + glisser ou deux doigts : incliner · toucher un élément : sa fiche · toucher le sol : la colonne d'air</div>
+</aside>
+
+<aside id="side" class="card" hidden></aside>
+
+<div id="dock" class="card">
+  <button id="play" aria-label="Lecture">▶</button>
+  <div id="when"><b id="whenT"></b><span id="whenR"></span></div>
+  <input type="range" id="time" min="0" max="72" step="1" value="24" aria-label="Échéance">
+  <div class="exa"><label for="exa">Exagération verticale</label><input type="range" id="exa" min="1" max="80" step="1" value="30"><b id="exaV">×30</b></div>
+</div>
+<div id="credits"></div>
+
+<script>window.CESIUM_BASE_URL = 'https://cdn.jsdelivr.net/npm/cesium@1.147.0/Build/Cesium/';</script>
+<script src="https://cdn.jsdelivr.net/npm/cesium@1.147.0/Build/Cesium/Cesium.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
